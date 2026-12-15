@@ -20,6 +20,8 @@ typedef struct SRT_atom {
     int index;
     char time_start[12];
     char time_stop[12];
+    double media_start_seconds;
+    double media_stop_seconds;
     float home_lat;
     float home_lon;
     int date_year;

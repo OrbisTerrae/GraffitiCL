@@ -57,6 +57,8 @@ int parseSRT(file_GPS_struct* file_gps, struct SRT_atom* SRT){
     int EVInt = 0;
     int EV2Int = 0;
     int sat_fix;
+    double day_offset = 0.0;
+    double previous_start_seconds = -1.0;
     
     f = fopen(file_gps->file_name, "r");
     if (f == NULL) {
@@ -88,6 +90,24 @@ int parseSRT(file_GPS_struct* file_gps, struct SRT_atom* SRT){
             SRT[line].index = 0;
             return -1;
         }
+        double start_seconds = time_not_used[0] * 3600.0 +
+                time_not_used[1] * 60.0 + time_not_used[2] +
+                time_not_used[3] / 1000.0;
+        double stop_seconds = time_not_used[4] * 3600.0 +
+                time_not_used[5] * 60.0 + time_not_used[6] +
+                time_not_used[7] / 1000.0;
+        if (previous_start_seconds >= 0.0 &&
+                start_seconds + day_offset < previous_start_seconds) {
+            day_offset += 86400.0;
+        }
+        start_seconds += day_offset;
+        stop_seconds += day_offset;
+        if (stop_seconds < start_seconds) {
+            stop_seconds += 86400.0;
+        }
+        SRT[line].media_start_seconds = start_seconds;
+        SRT[line].media_stop_seconds = stop_seconds;
+        previous_start_seconds = start_seconds;
         SRT_line++;
         
         ret = fscanf(f,"HOME(%f,%f) %d.%d.%d %d:%d:%d\n",
@@ -182,6 +202,10 @@ int parseSRT(file_GPS_struct* file_gps, struct SRT_atom* SRT){
         line++;
     }
     file_gps->samples = line;
+    if (line > 0) {
+        file_gps->duration_seconds = SRT[line - 1].media_stop_seconds -
+                SRT[0].media_start_seconds;
+    }
     fclose(f);
     return line;
 }
@@ -189,6 +213,7 @@ int parseSRT(file_GPS_struct* file_gps, struct SRT_atom* SRT){
 int convertSRTtoGPS(struct SRT_atom* SRT, struct GPS_atom* GPS, int nb_data){
    
     for(int i = 0 ; i < nb_data ; i++){
+        memset(&GPS[i], 0, sizeof(GPS[i]));
         GPS[i].lat = SRT[i].gps_lat; 
         GPS[i].lon = SRT[i].gps_lon; 
         GPS[i].ele = SRT[i].ele; 
@@ -199,6 +224,9 @@ int convertSRTtoGPS(struct SRT_atom* SRT, struct GPS_atom* GPS, int nb_data){
         GPS[i].GPS_hour = SRT[i].time_hour;
         GPS[i].GPS_min = SRT[i].time_min;
         GPS[i].GPS_sec = SRT[i].time_sec; 
+        GPS[i].GPS_index = i;
+        GPS[i].ms = (float)(SRT[i].media_start_seconds - SRT[0].media_start_seconds);
+        GPS[i].tilt = 90.0f;
     }
     
     if (debug) printf("%d SRT data converted to GPS\n",nb_data);
