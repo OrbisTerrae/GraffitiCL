@@ -72,10 +72,12 @@ float getDistance(float startLat, float startLong, float endLat, float endLong) 
     return R * c;
 }
 
-float getSpeed(float dist, float distprev, float distprevprev){
-    
-    return ((dist + distprev + distprevprev)/3) * 3.6;
-   
+static float getSpeed(double distance_metres, double elapsed_seconds) {
+    if (elapsed_seconds <= 0.0 || !isfinite(elapsed_seconds)) {
+        return 0.0f;
+    }
+
+    return (float)(distance_metres / elapsed_seconds * 3.6);
 }
 
 static time_t gpsu_to_epoch(const char gpsu[17], int *milliseconds) {
@@ -161,14 +163,28 @@ int calc_GPS_stats(file_GPS_struct* file_gps, GPS_atom* gps, int convertTime) {
         if (i < file_gps->samples - 1) {
             gps[i].heading = getBearing(gps[i].lat, gps[i].lon, gps[i + 1].lat, gps[i + 1].lon);
             gps[i].tilt = 90 + (gps[i + 1].ele - gps[i].ele);
-        } else {
+        } else if (i > 0) {
             gps[i].heading = gps[i - 1].heading;
             gps[i].tilt = 90;
+        } else {
+            gps[i].heading = 0.0f;
+            gps[i].tilt = 90.0f;
         }
 
-        if (i > 1) {
+        if (i > 0) {
             gps[i].distFromPrev = getDistance(gps[i - 1].lat, gps[i - 1].lon, gps[i].lat, gps[i].lon);
-            gps[i].curSpeed = getSpeed(gps[i].distFromPrev, gps[i - 1].distFromPrev, gps[i - 2].distFromPrev);
+            /* Smooth over at most three intervals, dividing by their actual elapsed time. */
+            int first_segment = i > 2 ? i - 2 : 1;
+            double distance_metres = 0.0;
+            double elapsed_seconds = 0.0;
+            for (int segment = first_segment; segment <= i; segment++) {
+                double segment_seconds = (double)gps[segment].ms - gps[segment - 1].ms;
+                if (segment_seconds > 0.0 && isfinite(segment_seconds)) {
+                    distance_metres += gps[segment].distFromPrev;
+                    elapsed_seconds += segment_seconds;
+                }
+            }
+            gps[i].curSpeed = getSpeed(distance_metres, elapsed_seconds);
             if (gps[i].ele > gps[i - 1].ele) {
                 file_gps->ascent += (gps[i].ele - gps[i - 1].ele);
             }
@@ -176,13 +192,8 @@ int calc_GPS_stats(file_GPS_struct* file_gps, GPS_atom* gps, int convertTime) {
                 file_gps->descent += (gps[i - 1].ele - gps[i].ele);
             }
         } else {
-            if (i == 1) {
-                gps[i].distFromPrev = getDistance(gps[i - 1].lat, gps[i - 1].lon, gps[i].lat, gps[i].lon);
-                gps[i].curSpeed = getSpeed(gps[i].distFromPrev, gps[i - 1].distFromPrev, 0);
-            } else { // i == 0       
-                gps[i].distFromPrev = 0;
-                gps[i].curSpeed = 0;
-            }
+            gps[i].distFromPrev = 0.0f;
+            gps[i].curSpeed = 0.0f;
         }
 
         file_gps->distance += gps[i].distFromPrev;

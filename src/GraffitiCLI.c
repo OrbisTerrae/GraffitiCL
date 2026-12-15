@@ -396,7 +396,13 @@ int main(int argc, char *argv[]) {
                     if (isMP4File(filename)) {
                         parseMP4_tags(&file_tags[nb_files]);
                     } else if (isSRTFile(filename)) {
-                        file_tags[nb_files].duration_sec = file_gps[nb_files].samples;
+                        if (!(GPX || KML)) {
+                            init_file_gps(&file_gps[nb_files], filename, nb_files);
+                            parseSRT(&file_gps[nb_files], &SRT[nb_files]);
+                        }
+                        file_tags[nb_files].duration_seconds = file_gps[nb_files].duration_seconds;
+                        file_tags[nb_files].duration_sec = (long)(file_gps[nb_files].duration_seconds + 0.5);
+                        if (!(GPX || KML)) file_gps[nb_files].samples = 0;
                     }
                     print_tags(&file_tags[nb_files]);
                 }
@@ -468,7 +474,13 @@ int main(int argc, char *argv[]) {
                 if (isMP4File(f_input)) {
                     parseMP4_tags(&file_tags[0]);
                 } else if (isSRTFile(f_input)) {
-                    file_tags[0].duration_sec = file_gps[0].samples;
+                    if (!(GPX || KML)) {
+                        init_file_gps(&file_gps[0], f_input, 0);
+                        parseSRT(&file_gps[0], &SRT[0]);
+                    }
+                    file_tags[0].duration_seconds = file_gps[0].duration_seconds;
+                    file_tags[0].duration_sec = (long)(file_gps[0].duration_seconds + 0.5);
+                    if (!(GPX || KML)) file_gps[0].samples = 0;
                 }
                 print_tags(&file_tags[0]);
             }
