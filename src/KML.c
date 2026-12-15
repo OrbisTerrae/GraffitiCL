@@ -26,6 +26,46 @@
 #include "tags.h"
 #include "GPS.h"
 
+static double track_duration_seconds(const file_GPS_struct* file_gps,
+        const GPS_atom* GPS) {
+    if (file_gps->duration_seconds > 0.0) {
+        return file_gps->duration_seconds;
+    }
+    if (file_gps->samples > 1) {
+        double elapsed = (double)GPS[file_gps->samples - 1].ms - GPS[0].ms;
+        return elapsed > 0.0 ? elapsed : 0.0;
+    }
+    return 0.0;
+}
+
+static double map_preview_range_metres(const file_GPS_struct* file_gps) {
+    double center_lat = (file_gps->min_lat + file_gps->max_lat) / 2.0;
+    double latitude_span = (file_gps->max_lat - file_gps->min_lat) * 111320.0;
+    double longitude_span = (file_gps->max_lon - file_gps->min_lon) *
+            111320.0 * cos(center_lat * M_PI / 180.0);
+    double range = fmax(latitude_span, longitude_span) * 1.5;
+
+    if (!isfinite(range) || range < 100.0) {
+        return 100.0;
+    }
+    return range;
+}
+
+static void write_track_flyto(FILE* fp, const GPS_atom* GPS, int index,
+        double duration_seconds) {
+    if (duration_seconds <= 0.0 || !isfinite(duration_seconds)) {
+        duration_seconds = 1.0;
+    }
+    fprintf(fp, "                 <gx:FlyTo>\n");
+    fprintf(fp, "                      <gx:flyToMode>smooth</gx:flyToMode>\n");
+    fprintf(fp, "                      <gx:duration>%.3f</gx:duration>\n", duration_seconds);
+    fprintf(fp, "                      <Camera>\n");
+    fprintf(fp, "                           <longitude>%.6f</longitude><latitude>%.6f</latitude><altitude>25.000000</altitude>\n", GPS[index].lon, GPS[index].lat);
+    fprintf(fp, "                           <heading>%d</heading><tilt>%d</tilt><roll>0</roll>\n", (int)GPS[index].heading, (int)GPS[index].tilt);
+    fprintf(fp, "                      </Camera>\n");
+    fprintf(fp, "                 </gx:FlyTo>\n");
+}
+
 
 int writeKML(file_GPS_struct* file_gps, 
         GPS_atom* GPS, 
@@ -35,10 +75,11 @@ int writeKML(file_GPS_struct* file_gps,
     FILE* fp_KML;
     char filename[MAX_PATH] = "filename";
     char TimeStr[MAX_TIME_STR];
-    int min = 0;
-    int sec = 0;
-    double msec = 0;
-    int hour = 0;
+    double duration_seconds = track_duration_seconds(file_gps, GPS);
+    double average_speed = duration_seconds > 0.0 ?
+            file_gps->distance / duration_seconds * 3.6 : 0.0;
+    double center_lat = (file_gps->min_lat + file_gps->max_lat) / 2.0;
+    double center_lon = (file_gps->min_lon + file_gps->max_lon) / 2.0;
 
     sprintf(filename, "%s.KML", file_gps->file_name);
 
@@ -78,7 +119,8 @@ int writeKML(file_GPS_struct* file_gps,
     fprintf(fp_KML, "        <textColor>FF134E96</textColor>\n");
     fprintf(fp_KML, "        <text>File: %s<br/>", file_gps->short_name);
     fprintf(fp_KML, "              Date: %02d-%02d-%d<br/>", file_gps->time_file.tm_mday, file_gps->time_file.tm_mon + 1, file_gps->time_file.tm_year + 1900);
-    fprintf(fp_KML, "              Distance: %.2fm - Duration: %ds<br/>", file_gps->distance, file_gps->samples);
+    fprintf(fp_KML, "              Distance: %.2fm - Duration: %.1fs<br/>", file_gps->distance, duration_seconds);
+    fprintf(fp_KML, "              Average speed: %.2fkm/h - Maximum speed: %.2fkm/h<br/>", average_speed, file_gps->max_speed);
     fprintf(fp_KML, "              Altitude: %.2fm - %.2fm<br/>", file_gps->min_alt, file_gps->max_alt);
     fprintf(fp_KML, "              Ascent: %dm - Descent: %dm<br/>", file_gps->ascent, file_gps->descent);
     if (hasTemp) fprintf(fp_KML, "Temp: %.1f°C<br/>", GPS[0].temp);
@@ -150,27 +192,36 @@ int writeKML(file_GPS_struct* file_gps,
     fprintf(fp_KML, "    </Style>\n");
 
     fprintf(fp_KML, "<open>1</open>\n");
-    fprintf(fp_KML, "<Camera>\n");
-    fprintf(fp_KML, "  <longitude>%.6f</longitude>\n", GPS[file_gps->samples / 2].lon);
-    fprintf(fp_KML, "  <latitude>%.6f</latitude>\n", GPS[file_gps->samples / 2].lat);
-    fprintf(fp_KML, "  <altitude>2500</altitude>\n");
+    fprintf(fp_KML, "<LookAt>\n");
+    fprintf(fp_KML, "  <longitude>%.6f</longitude>\n", center_lon);
+    fprintf(fp_KML, "  <latitude>%.6f</latitude>\n", center_lat);
+    fprintf(fp_KML, "  <altitude>0</altitude>\n");
     fprintf(fp_KML, "  <heading>0</heading>\n");
     fprintf(fp_KML, "  <tilt>0</tilt>\n");
-    fprintf(fp_KML, "</Camera>\n");
+    fprintf(fp_KML, "  <range>%.0f</range>\n", map_preview_range_metres(file_gps));
+    fprintf(fp_KML, "  <altitudeMode>clampToGround</altitudeMode>\n");
+    fprintf(fp_KML, "</LookAt>\n");
 
     /*--------------------- Tour Preview -----------------------------------------*/
     fprintf(fp_KML, "      <gx:Tour>\n");
     fprintf(fp_KML, "           <name>%s Tour</name>\n", SW_NAME);
     fprintf(fp_KML, "            <gx:Playlist>\n");
-    for (int i = 0; i < file_gps->samples; i = i + 30) {
-        fprintf(fp_KML, "                 <gx:FlyTo>\n");
-        fprintf(fp_KML, "                      <gx:flyToMode>smooth</gx:flyToMode>\n");
-        fprintf(fp_KML, "                      <gx:duration>1</gx:duration>\n");
-        fprintf(fp_KML, "                      <Camera>\n");
-        fprintf(fp_KML, "                           <longitude>%.6f</longitude><latitude>%.6f</latitude><altitude>25.000000</altitude>\n", GPS[i].lon, GPS[i].lat);
-        fprintf(fp_KML, "                           <heading>%d</heading><tilt>%d</tilt><roll>0</roll>\n", (int) GPS[i].heading, (int) GPS[i].tilt);
-        fprintf(fp_KML, "                      </Camera>\n");
-        fprintf(fp_KML, "                 </gx:FlyTo>\n");
+    int last_flyto_index = 0;
+    double next_flyto_time = file_gps->samples > 0 ? GPS[0].ms + 5.0 : 0.0;
+    if (file_gps->samples > 0) {
+        write_track_flyto(fp_KML, GPS, 0, 1.0);
+    }
+    for (int i = 1; i < file_gps->samples; i++) {
+        if (GPS[i].ms >= next_flyto_time) {
+            write_track_flyto(fp_KML, GPS, i,
+                    (double)GPS[i].ms - GPS[last_flyto_index].ms);
+            last_flyto_index = i;
+            next_flyto_time = GPS[i].ms + 5.0;
+        }
+    }
+    if (file_gps->samples > 1 && last_flyto_index != file_gps->samples - 1) {
+        write_track_flyto(fp_KML, GPS, file_gps->samples - 1,
+                (double)GPS[file_gps->samples - 1].ms - GPS[last_flyto_index].ms);
     }
     fprintf(fp_KML, "            </gx:Playlist>\n");
     fprintf(fp_KML, "      </gx:Tour>\n");
