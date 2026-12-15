@@ -6,20 +6,21 @@ This file records the current implementation and review state so work can resume
 
 ## Current GitHub work
 
-Two pull requests are open in `OrbisTerrae/GraffitiCL`:
+The roadmap work is tracked in two pull requests in `OrbisTerrae/GraffitiCL`:
 
 1. [PR #1 — Use GPS timing for speed and stops](https://github.com/OrbisTerrae/GraffitiCL/pull/1)
    - Branch: `roadmap/elapsed-time-speed`
    - Current head: `4ce870d`
+   - Merged into `master` as merge commit `37ceb5f`.
    - Changes smoothed speed to use distance over actual sample elapsed time, parses DJI SRT cue start/stop times for GPS offsets and clip duration, and detects stops by elapsed stationary time (8 seconds minimum).
    - The existing small movement threshold is retained. The supplied DJI SRT has one-second cues and quantized GPS coordinates, so a larger movement radius could mistake GPS cell changes for actual travel.
 
 2. [PR #2 — Fit KML previews to route timing and bounds](https://github.com/OrbisTerrae/GraffitiCL/pull/2)
    - Branch: `roadmap/kml-preview`
    - Based on PR #1's head `4ce870d`; the initial KML commit is `0a7c388`, followed by the handoff-document commit.
-   - Stacked on PR #1 (its base is `roadmap/elapsed-time-speed`). It fixes KML duration reporting, adds average and maximum speed, centers the initial view on route bounds, and samples the route tour by media time.
+   - Open and now targets `master`. It fixes KML duration reporting, adds average and maximum speed, centers the initial view on route bounds, and samples the route tour by media time.
 
-PR #1 should merge before PR #2; then retarget PR #2 to `master`. Neither PR is merged yet.
+PR #2 is the next review/merge step.
 
 ## Validation already run
 
@@ -51,9 +52,10 @@ The supplied `fcpx-motion-field-notes` skill says to base Motion/FCPXML generato
 
 ```sh
 git fetch origin
-git switch roadmap/elapsed-time-speed
-# After PR #1 merges and PR #2 is retargeted:
+git switch master
+git pull --ff-only
 git switch roadmap/kml-preview
+git pull --ff-only
 make test
 ```
 
