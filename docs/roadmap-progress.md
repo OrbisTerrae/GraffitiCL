@@ -16,7 +16,7 @@ Two pull requests are open in `OrbisTerrae/GraffitiCL`:
 
 2. [PR #2 — Fit KML previews to route timing and bounds](https://github.com/OrbisTerrae/GraffitiCL/pull/2)
    - Branch: `roadmap/kml-preview`
-   - Current head: `0a7c388`
+   - Based on PR #1's head `4ce870d`; the initial KML commit is `0a7c388`, followed by the handoff-document commit.
    - Stacked on PR #1 (its base is `roadmap/elapsed-time-speed`). It fixes KML duration reporting, adds average and maximum speed, centers the initial view on route bounds, and samples the route tour by media time.
 
 PR #1 should merge before PR #2; then retarget PR #2 to `master`. Neither PR is merged yet.
