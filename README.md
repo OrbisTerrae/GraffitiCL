@@ -1,105 +1,116 @@
 # GraffitiCL
 
-GraffitiCL is a command-line tool for turning action-camera and drone telemetry into files that are useful in a video editor or on a map. Its original goal was to make GoPro highlights and GPS tracks easy to review in Final Cut Pro, Google Earth, and Garmin Virb Edit. The project also accepts DJI subtitle telemetry in SRT format.
+**Turn camera telemetry into a video edit that tells the whole story.**
 
-## What it reads and writes
+GraffitiCL reads GPS and timing data embedded in GoPro footage, then builds files you can use in Final Cut Pro or on a map. Bring a route, key moments, and a GPS title overlay into your edit without manually lining up a separate track. It can also turn DJI subtitle telemetry into GPX and KML tracks.
 
-**Inputs**
+## Make more of your footage
 
-- GoPro MP4 files with an embedded GPMF telemetry track. The GPS extraction code looks for `GPS5` and `GPRI` records. The project began with Hero 5 footage; later camera models should be validated against representative files before relying on every field.
-- DJI SRT subtitle files containing timestamped GPS and barometer data.
-- A directory of input clips. Successive GoPro files can be combined with `-M`; the expected GoPro naming sequence uses `GOPRxxxx.MP4` followed by `GP01xxxx.MP4`, `GP02xxxx.MP4`, and so on.
+| Create | What you get |
+| --- | --- |
+| **Final Cut Pro timeline** | FCPXML with clip timing, GoPro highlight markers, and GPS-based titles and points of interest when GPS data is available. A companion `.TAGS.FCPXML` contains the tag markers. |
+| **Route file** | GPX track points with location, elevation, and timestamps. Optional temperature and heart-rate fields are synthetic values, not camera measurements. |
+| **Map view** | KML route and annotations, including detected stops and available track statistics. |
 
-**Outputs**
+For GPS titles in FCPXML, the overlay intentionally updates once per second. That cadence keeps noisy or imprecise drone GPS readable in the edit. Clip duration and highlight timing retain fractional-second precision.
 
-- **FCPXML** for Final Cut Pro, including clip metadata, highlight markers, GPS-related points of interest, and timeline information.
-- **GPX** tracks for GPS applications.
-- **KML/KMZ** tracks and map annotations for Google Earth and compatible mapping tools.
+## Supported footage
 
-Select one or more output flags. `-a` is a convenience option that enables GPX, KML, FCPXML, verbose reporting, simulated temperature and heart-rate values, and successive-file processing.
+- **GoPro MP4 with embedded GPMF telemetry.** GPS extraction currently handles `GPS5` and `GPRI` records. GoPro highlight tags and video timing are read from the MP4 metadata. The parser is vendored from [GoPro's gpmf-parser](https://github.com/gopro/gpmf-parser); its exact upstream revision is recorded in [`third_party/gpmf-parser/GPMF-parser-UPSTREAM-COMMIT`](third_party/gpmf-parser/GPMF-parser-UPSTREAM-COMMIT).
+- **DJI SRT subtitle files.** The parser reads timestamped subtitle telemetry, including GPS and barometer values. Its current format support is aimed at Phantom recordings; first-generation Mavic Mini telemetry is still on the roadmap.
+- **A folder of clips.** GraffitiCL scans the folder's immediate entries for uppercase `.MP4` and `.SRT` extensions. With `-M`, successive GoPro clips named like `GOPR2884.MP4`, `GP012884.MP4`, and `GP022884.MP4` can also be combined into a merged output.
+
+Camera metadata varies between models and recording modes. Validate representative footage from your camera before relying on every field or marker.
+
+## Quick start
+
+Build with a C compiler and `make`:
+
+```sh
+make
+```
+
+Create a Final Cut Pro timeline and map files from one GoPro clip:
+
+```sh
+./GraffitiCL -f -g -k GOPR0001.MP4
+```
+
+Process a folder, create all standard outputs, and combine successive GoPro clips:
+
+```sh
+./GraffitiCL -a /path/to/clips/
+```
+
+Run the parsing and reporting path without writing output files:
+
+```sh
+./GraffitiCL -n -g GOPR0001.MP4
+```
+
+Outputs are written next to the input files. For each input, the usual extensions are `.FCPXML`, `.TAGS.FCPXML`, `.GPX`, and `.KML`, depending on the selected options and available GPS data. Merged successive clips use an `_ML` name.
 
 ## How it works
 
-1. The MP4 reader locates the GPMF metadata track and reads its timed payloads. For DJI input, the SRT reader parses the subtitle records instead.
-2. The GoPro GPMF parser decodes the payload structure and scaled telemetry values. GPS records are converted into the application's common GPS point structure. The program calculates track statistics such as distance, speed, altitude range, and detected stops.
-3. GoPro highlight metadata and clip timing are read separately from the telemetry points. For a directory of successive GoPro clips, the program can combine points and markers into a single timeline.
-4. The selected writers create FCPXML, GPX, and/or KML output files next to the input. `-n` runs the parsing and reporting path without writing output files.
+1. **Read the source.** The MP4 reader locates GoPro's timed metadata track; the SRT reader parses DJI subtitle records.
+2. **Decode telemetry.** GPMF values are converted into GPS points and clip metadata. GraffitiCL calculates route statistics and detects stops.
+3. **Build the timeline.** GoPro highlight metadata and video timing are read alongside GPS data. Successive clips are placed one after another using their measured durations.
+4. **Write the selected formats.** The FCPXML, GPX, and KML writers turn the parsed data into files for editing and mapping workflows.
 
-The GPMF decoder is vendored from [GoPro's gpmf-parser](https://github.com/gopro/gpmf-parser). The exact upstream commit is recorded in [`GPMF-parser-UPSTREAM-COMMIT`](third_party/gpmf-parser/GPMF-parser-UPSTREAM-COMMIT), and the upstream license files are included. MP4 container extraction and DJI SRT parsing remain separate parts of GraffitiCL.
+GoPro capture time is taken from embedded `GPSU` metadata when available. The current fallback is the file's creation time on macOS, modification time on other platforms, and then the current time if the file timestamp cannot be read.
 
-## Build
+## Command options
 
-A C compiler and `make` are required. Application code is in `src/`, the pinned GoPro parser and MP4 support code are in `third_party/`, sample XML and frame-rate notes are in `examples/`, and historical alternatives are in `archive/legacy/`.
+```text
+./GraffitiCL [options] Input_file_or_directory
+```
+
+| Option | Description |
+| --- | --- |
+| `-h` | Show command help. |
+| `-v` | Print progress and summary information. |
+| `-d` | Print additional debug information. |
+| `-n` | Parse and report without writing output files. |
+| `-f` | Write FCPXML. |
+| `-g` | Write GPX. |
+| `-k` | Write KML. |
+| `-M` | Combine successive GoPro clips when processing a directory. |
+| `-a` | Enable verbose output, FCPXML, GPX, KML, synthetic temperature and heart-rate fields, and successive-clip processing. |
+| `-t Celsius` | Set the baseline for the synthetic temperature field. |
+| `-r BPM` | Set the baseline for the synthetic heart-rate field. |
+
+`-o` and `-z` are accepted by the legacy command-line parser, but custom output paths and KMZ generation are not documented as supported workflows yet.
+
+## Build and check
 
 ```sh
 make
 make clean
 ```
 
-To build with AddressSanitizer on a supported Clang or GCC toolchain:
+The timing regression check requires the sample GoPro clips from the sibling `../test` folder by default. It checks known highlight records, embedded capture time, video duration and frame rate against `ffprobe` when available, the one-second FCPXML overlay cadence, and merged-clip timing. The source clips are not distributed with this repository.
 
 ```sh
-make clean
-make CFLAGS='-g -Wall -Wextra -fsanitize=address' LDFLAGS='-fsanitize=address'
+make test
+# Or point the checker at another fixture folder:
+python3 tests/timing_regression.py --clips-dir /path/to/clips
 ```
 
-## Usage
+## Project status
 
-```text
-./GraffitiCL [options] Input_file_or_directory
-```
+GraffitiCL is an actively evolving command-line tool with working GoPro GPMF and DJI SRT paths. Timing improvements and regression checks are in place, but telemetry support and calculated statistics still need broader validation against clips from different cameras and recording modes. In particular, the checked-in timing fixtures do not cover real 60, 80, or 90 fps footage.
 
-Examples:
+The next improvements are grouped in the [implementation roadmap](docs/implementation-roadmap.md). They include broader marker and high-frame-rate validation, refinements to heading, speed, distance, and stop calculations, more consistent metadata across merged outputs, GPX imports, DJI Mavic Mini support, and a possible graphical interface. Older notes and project history are in [development notes](docs/development-notes.md).
 
-```sh
-# Create a GPX track from one GoPro clip
-./GraffitiCL -g GOPR0001.MP4
+## Project layout
 
-# Create Final Cut XML and KML outputs
-./GraffitiCL -f -k GOPR0001.MP4
+- `src/` — GraffitiCL command-line application and output writers.
+- `third_party/` — GoPro GPMF parser and MP4 metadata reader.
+- `tests/` — timing regression checker.
+- `examples/` — sample XML and frame-rate notes.
+- `docs/` — roadmap and development notes.
+- `archive/` — retained historical code and documentation.
 
-# Process a directory, combine successive GoPro clips, and create all outputs
-./GraffitiCL -a -M /path/to/clips/
+## License
 
-# Parse and report without writing files
-./GraffitiCL -n -g GOPR0001.MP4
-```
-
-Options:
-
-| Option | Meaning |
-| --- | --- |
-| `-h` | Show help. |
-| `-v` | Print verbose progress. |
-| `-d` | Print debugging information. |
-| `-n` | Parse without writing output files. |
-| `-g` | Write GPX. |
-| `-k` | Write KML. |
-| `-z` | Request KMLZ output. |
-| `-f` | Write FCPXML. |
-| `-M` | Combine successive GoPro MP4 clips when processing a directory. |
-| `-a` | Enable verbose mode, GPX, KML, FCPXML, simulated temperature and heart rate, and `-M`. |
-| `-t Celsius` | Set the initial temperature used by the temperature estimate. |
-| `-r BPM` | Set the baseline heart rate used by the heart-rate estimate. |
-| `-o Output` | Specify an output path. This option is present in the CLI, but output-path behavior is not currently reliable. |
-
-File extensions are currently matched in uppercase (`.MP4` and `.SRT`). Directory processing scans the directory's immediate entries.
-
-## Timing regression checks
-
-After building, run `make test` (or `python3 tests/timing_regression.py`). The script uses the sibling `../test` folder by default, writes generated files only to a temporary directory, and checks known highlight records, embedded GoPro capture time, MP4 duration/frame rate against `ffprobe` when available, one-second FCPXML overlay cadence, and merged GPX/FCPXML timing. Pass `--clips-dir PATH` to use another fixture directory. The source clips are not included in this repository.
-
-## Known limitations and follow-up work
-
-The timing baseline is implemented; open validation and follow-up work includes:
-
-- Verify marker and highlight timing against clips with known GoPro highlight tags.
-- Test actual high and unusual frame rates such as 60, 80, and 90 fps; current fixtures contain no such video files.
-- Review heading, tilt, speed, and distance calculations; improve KML statistics and map previews.
-- Validate merged GPX/KML timing and metadata across successive clips.
-- Use a consistent source for capture dates in GPX and KML.
-- Improve stop, turn, and point-of-interest detection, and explore motion overlays.
-- Consider importing GPX tracks from activity apps and adding a graphical interface.
-- Add telemetry extraction for first-generation DJI Mavic Mini footage. Existing DJI SRT parsing targets Phantom-format recordings.
-
-The grouped implementation plan and recommended starting milestone are in [`docs/implementation-roadmap.md`](docs/implementation-roadmap.md). The project history and open ideas are preserved in [`docs/development-notes.md`](docs/development-notes.md). Earlier work includes DJI SRT support, successive GoPro clips, stop detection, FCPXML tags, GPS overlays, and KML output. The original README stated that the application was tested on macOS 10.14 with GoPro Hero 5 and DJI Mavic Platinum footage.
+The project license is in [`LICENSE`](LICENSE). The vendored GoPro parser includes its Apache 2.0 and MIT license files in `third_party/gpmf-parser/`.
